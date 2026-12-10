@@ -80,6 +80,17 @@ public class BravadoProgress {
 		return Math.max(0.4, 1.0 - total);
 	}
 
+	// ------------------------------------------------------------ синхронизация с клиентом
+	public int[] levelsCopy() { return levels.clone(); }
+
+	/** Заполняет прогресс из сетевого снимка (на клиенте). */
+	public void setAll(int[] newLevels, int xp, int points, float legs, float sleep) {
+		for (int i = 0; i < levels.length; i++) {
+			levels[i] = i < newLevels.length ? MathHelper.clamp(newLevels[i], 0, Skill.values()[i].maxLevel()) : 0;
+		}
+		this.xp = xp; this.points = points; this.legs = legs; this.sleep = sleep;
+	}
+
 	// ------------------------------------------------------------ сохранение
 	public void writeNbt(NbtCompound nbt) {
 		nbt.putIntArray("levels", levels);

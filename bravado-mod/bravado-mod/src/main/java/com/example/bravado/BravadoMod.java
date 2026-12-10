@@ -2,6 +2,7 @@ package com.example.bravado;
 
 import com.example.bravado.entity.ModEntities;
 import com.example.bravado.item.ModItems;
+import com.example.bravado.net.Net;
 import com.example.bravado.talk.LineBank;
 import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;
@@ -14,6 +15,7 @@ public class BravadoMod implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		LineBank.load();
+		Net.register();
 		ModEntities.register();
 		ModItems.register();
 		ModCommands.register();

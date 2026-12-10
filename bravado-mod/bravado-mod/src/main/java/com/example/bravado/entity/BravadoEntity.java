@@ -6,6 +6,7 @@ import com.example.bravado.entity.ai.FlopFightGoal;
 import com.example.bravado.entity.ai.PanicRetreatGoal;
 import com.example.bravado.entity.ai.ProvokeGoal;
 import com.example.bravado.entity.mood.Mood;
+import com.example.bravado.net.Net;
 import com.example.bravado.skills.BravadoProgress;
 import com.example.bravado.skills.Skill;
 import com.example.bravado.talk.LineBank;
@@ -28,6 +29,8 @@ import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.world.World;
 
@@ -294,6 +297,13 @@ public class BravadoEntity extends PathAwareEntity {
 		super.readCustomDataFromNbt(nbt);
 		if (nbt.contains("BravadoProgress")) progress.readNbt(nbt.getCompound("BravadoProgress"));
 		applyAttributes();
+	}
+
+	/** ПКМ по NPC открывает книгу навыков (сервер шлёт клиенту снимок прогресса). */
+	@Override
+	public ActionResult interactMob(PlayerEntity player, Hand hand) {
+		if (!getWorld().isClient && player instanceof ServerPlayerEntity sp) Net.sendProgress(sp, this, true);
+		return ActionResult.success(getWorld().isClient);
 	}
 
 	@Override

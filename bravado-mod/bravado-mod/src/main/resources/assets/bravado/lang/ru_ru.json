@@ -29,5 +29,15 @@
 	"skill.bravado.night_owl": "Сова",
 	"skill.bravado.night_owl.desc": "Хочет спать на 20% реже за уровень.",
 	"skill.bravado.light_sleep": "Чуткий сон",
-	"skill.bravado.light_sleep.desc": "Дремлет на 3 секунды короче за уровень."
+	"skill.bravado.light_sleep.desc": "Дремлет на 3 секунды короче за уровень.",
+	"gui.bravado.skills": "Древо навыков",
+	"gui.bravado.cover": "ХВАСТУН",
+	"gui.bravado.points": "Очки навыков: %s",
+	"gui.bravado.xp": "Опыт: %s/%s",
+	"gui.bravado.fatigue": "Ноги: %s%%  Сон: %s%%",
+	"gui.bravado.level": "Уровень: %s/%s",
+	"gui.bravado.need_parent": "Сначала изучите: %s",
+	"gui.bravado.click_learn": "Нажмите, чтобы изучить (1 очко)",
+	"gui.bravado.no_points": "Нет очков навыков",
+	"gui.bravado.maxed": "Максимальный уровень"
 }
