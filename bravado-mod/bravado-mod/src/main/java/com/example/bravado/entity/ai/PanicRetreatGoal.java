@@ -59,7 +59,7 @@ public class PanicRetreatGoal extends Goal {
 			Vec3d away = b.getPos().subtract(t.getPos());
 			away = new Vec3d(away.x, 0, away.z).normalize().multiply(10);
 			double jitter = (b.getRandom().nextDouble() - 0.5) * 6;
-			b.getNavigation().startMovingTo(b.getX() + away.x + jitter, b.getY(), b.getZ() + away.z - jitter, 1.5);
+			b.getNavigation().startMovingTo(b.getX() + away.x + jitter, b.getY(), b.getZ() + away.z - jitter, b.getProgress().fleeSpeed()); // навык «Тактик»
 			nextRepathAt = b.age + 10;
 		}
 		if (b.age >= nextLineAt) {

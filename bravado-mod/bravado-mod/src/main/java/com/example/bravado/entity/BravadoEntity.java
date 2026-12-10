@@ -1,10 +1,13 @@
 package com.example.bravado.entity;
 
 import com.example.bravado.entity.ai.BoastGoal;
+import com.example.bravado.entity.ai.DozeGoal;
 import com.example.bravado.entity.ai.FlopFightGoal;
 import com.example.bravado.entity.ai.PanicRetreatGoal;
 import com.example.bravado.entity.ai.ProvokeGoal;
 import com.example.bravado.entity.mood.Mood;
+import com.example.bravado.skills.BravadoProgress;
+import com.example.bravado.skills.Skill;
 import com.example.bravado.talk.LineBank;
 import com.example.bravado.talk.LineBank.Category;
 import net.minecraft.entity.EntityType;
@@ -21,6 +24,7 @@ import net.minecraft.entity.data.TrackedData;
 import net.minecraft.entity.data.TrackedDataHandlerRegistry;
 import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.nbt.NbtCompound;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
@@ -36,9 +40,6 @@ import net.minecraft.world.World;
  */
 public class BravadoEntity extends PathAwareEntity {
 
-	/** Доля HP, ниже которой начинается паника. */
-	public static final float PANIC_HP_FRACTION = 0.3f;
-
 	/** Исход драки. */
 	public enum Outcome { DEFEAT, WIN, NEUTRAL }
 
@@ -48,6 +49,9 @@ public class BravadoEntity extends PathAwareEntity {
 	// Сейчас «говорит» — по этому флагу рот открывается и закрывается (липсинк)
 	private static final TrackedData<Boolean> SPEAKING =
 			DataTracker.registerData(BravadoEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
+	// Дремлет — клиент закрывает глаза
+	private static final TrackedData<Boolean> DOZING =
+			DataTracker.registerData(BravadoEntity.class, TrackedDataHandlerRegistry.BOOLEAN);
 
 	private boolean inRealFight = false; // началась настоящая драка (до этого — только понты)
 	private boolean fleeing = false;     // сейчас убегает (ставит PanicRetreatGoal)
@@ -55,6 +59,11 @@ public class BravadoEntity extends PathAwareEntity {
 	private int moodUntil;     // до какого тика держится настроение, потом сбрасывается само
 	private int speakTicks;    // сколько ещё тиков рот двигается
 	private int sayCooldown;   // пауза между репликами, чтобы не спамить чат
+
+	// Прогресс: навыки, опыт, усталость
+	private final BravadoProgress progress = new BravadoProgress();
+	private double lastX, lastZ, walkedBlocks;
+	private boolean tiredWarned, sleepyWarned;
 
 	// «Переобувание»: после громкого заявления запоминаем опровержение
 	private String pendingRetort;
@@ -79,11 +88,12 @@ public class BravadoEntity extends PathAwareEntity {
 		goalSelector.add(0, new SwimGoal(this));
 		goalSelector.add(1, new PanicRetreatGoal(this));
 		goalSelector.add(2, new FlopFightGoal(this));
-		goalSelector.add(3, new ProvokeGoal(this));
-		goalSelector.add(4, new BoastGoal(this));
-		goalSelector.add(5, new LookAtEntityGoal(this, PlayerEntity.class, 8.0f));
-		goalSelector.add(6, new WanderAroundFarGoal(this, 0.8));
-		goalSelector.add(7, new LookAroundGoal(this));
+		goalSelector.add(3, new DozeGoal(this)); // хочет спать — дремлет, если не дерётся
+		goalSelector.add(4, new ProvokeGoal(this));
+		goalSelector.add(5, new BoastGoal(this));
+		goalSelector.add(6, new LookAtEntityGoal(this, PlayerEntity.class, 8.0f));
+		goalSelector.add(7, new WanderAroundFarGoal(this, 0.8));
+		goalSelector.add(8, new LookAroundGoal(this));
 	}
 
 	@Override
@@ -91,6 +101,7 @@ public class BravadoEntity extends PathAwareEntity {
 		super.initDataTracker(builder);
 		builder.add(MOOD, Mood.IDLE.ordinal());
 		builder.add(SPEAKING, false);
+		builder.add(DOZING, false);
 	}
 
 	// ------------------------------------------------------------ состояние
@@ -99,11 +110,13 @@ public class BravadoEntity extends PathAwareEntity {
 	public boolean isSpeaking() { return dataTracker.get(SPEAKING); }
 	public void setSpeaking(boolean v) { dataTracker.set(SPEAKING, v); }
 	public boolean isInRealFight() { return inRealFight; }
+	public boolean isDozing() { return dataTracker.get(DOZING); }
+	public void setDozing(boolean v) { dataTracker.set(DOZING, v); }
 	public boolean isFleeing() { return fleeing; }
 	public void setFleeing(boolean v) { fleeing = v; }
 
 	/** Здоровья мало — пора паниковать. */
-	public boolean hpLow() { return getHealth() < getMaxHealth() * PANIC_HP_FRACTION; }
+	public boolean hpLow() { return getHealth() < getMaxHealth() * progress.panicFraction(); }
 
 	/** Ставит настроение на N тиков; по истечении оно само вернётся к базовому (см. tick). */
 	public void setMoodFor(Mood mood, int ticks) {
@@ -132,7 +145,7 @@ public class BravadoEntity extends PathAwareEntity {
 		sayNow(pair.claim());
 		pendingRetort = pair.retort();
 		claimedAt = age;
-		retortExpiresAt = age + 400; // 20 секунд на то, чтобы получить по лицу
+		retortExpiresAt = age + progress.retortWindow(); // база 20 секунд, растёт с навыком «Хитрый ум»
 	}
 
 	/** Сказать сразу, игнорируя паузу: выводит в чат игрокам рядом и включает липсинк. */
@@ -144,7 +157,7 @@ public class BravadoEntity extends PathAwareEntity {
 		}
 		speakTicks = MathHelper.clamp(text.length() * 2, 20, 100); // длиннее реплика — дольше шевелится рот
 		setSpeaking(true);
-		sayCooldown = 40;
+		sayCooldown = progress.speechCooldown(); // с навыком «Красноречие» пауза короче
 	}
 
 	// ------------------------------------------------------------ драка
@@ -163,9 +176,9 @@ public class BravadoEntity extends PathAwareEntity {
 		setTarget(null);
 		getNavigation().stop();
 		switch (outcome) {
-			case DEFEAT -> { setMoodFor(Mood.DEFEAT, 100); sayNow(LineBank.pick(Category.EXCUSE, getRandom())); }
-			case WIN -> { setMoodFor(Mood.BOAST, 100); sayNow(LineBank.pick(Category.WIN, getRandom())); }
-			default -> setMoodFor(Mood.IDLE, 20);
+			case DEFEAT -> { gainXp(25); setMoodFor(Mood.DEFEAT, 100); sayNow(LineBank.pick(Category.EXCUSE, getRandom())); }
+			case WIN -> { gainXp(40); setMoodFor(Mood.BOAST, 100); sayNow(LineBank.pick(Category.WIN, getRandom())); }
+			default -> { gainXp(5); setMoodFor(Mood.IDLE, 20); }
 		}
 	}
 
@@ -183,6 +196,8 @@ public class BravadoEntity extends PathAwareEntity {
 			setMoodFor(Mood.AGGRO, 40);
 		}
 
+		gainXp(2); // каждый пропущенный удар — немного опыта
+
 		// «Переобувание»: если недавно что-то громко заявил — тут же опровергает себя
 		if (pendingRetort != null && age - claimedAt >= 20 && age <= retortExpiresAt) {
 			sayNow(pendingRetort);
@@ -199,6 +214,86 @@ public class BravadoEntity extends PathAwareEntity {
 		super.onDeath(source);
 		// Предсмертное оправдание в чат
 		if (!getWorld().isClient) sayNow(LineBank.pick(Category.EXCUSE, getRandom()));
+	}
+
+	// ------------------------------------------------------------ прогресс и усталость
+	public BravadoProgress getProgress() { return progress; }
+
+	/** Выдать опыт; за каждые 50 очков — очко навыка (игрокам рядом показывается в строке над хотбаром). */
+	public void gainXp(int amount) {
+		if (getWorld().isClient) return;
+		if (progress.addXp(amount) > 0 && getWorld() instanceof ServerWorld sw) {
+			Text msg = Text.literal("\u2605 ").append(getName()).append(" получает очко навыка!");
+			for (ServerPlayerEntity p : sw.getPlayers(pl -> pl.squaredDistanceTo(this) < 32 * 32)) p.sendMessage(msg, true);
+		}
+	}
+
+	/** Изучить уровень навыка за очко. Вернёт false, если нельзя. */
+	public boolean learn(Skill skill) {
+		if (!progress.learn(skill)) return false;
+		applyAttributes();
+		return true;
+	}
+
+	/** Переносит значения навыков в атрибуты сущности. */
+	public void applyAttributes() {
+		var hp = getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH);
+		double oldMax = hp.getBaseValue(), newMax = progress.maxHealth();
+		hp.setBaseValue(newMax);
+		if (newMax > oldMax) heal((float) (newMax - oldMax)); // «Крепкая шея» сразу добавляет и текущее здоровье
+		getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE).setBaseValue(progress.attackDamage());
+		getAttributeInstance(EntityAttributes.GENERIC_FOLLOW_RANGE).setBaseValue(progress.followRange());
+		updateSpeed();
+	}
+
+	/** Скорость = база × множитель усталости. */
+	private void updateSpeed() {
+		getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED).setBaseValue(0.28 * progress.speedFactor());
+	}
+
+	/** Раз в тик: копит усталость ног по пройденному пути и сонливость по времени бодрствования. */
+	private void tickFatigue() {
+		double dx = getX() - lastX, dz = getZ() - lastZ;
+		lastX = getX();
+		lastZ = getZ();
+		double moved = Math.sqrt(dx * dx + dz * dz);
+		boolean awake = !isDozing();
+
+		if (awake && moved < 2.0) { // скачки (телепорт, первый тик) не считаем
+			progress.legs = Math.min(100f, progress.legs + (float) moved * progress.legsGainPerBlock());
+			walkedBlocks += moved;
+			if (walkedBlocks >= 100) { // каждые 100 блоков пути — опыт «ходока»
+				walkedBlocks -= 100;
+				gainXp(10);
+			}
+		}
+		if (awake) {
+			if (moved < 0.01 && age % 20 == 0) progress.legs = Math.max(0f, progress.legs - 0.5f); // отдых стоя
+			progress.sleep = Math.min(100f, progress.sleep + progress.sleepGainPerTick());
+		}
+
+		// Жалобы с «переобуванием»: «ноги гудят, но я могу идти вечно»
+		if (progress.legs >= 70f && !tiredWarned) { tiredWarned = true; say(Category.TIRED); }
+		else if (progress.legs < 50f) tiredWarned = false;
+		if (progress.sleep >= 80f && !sleepyWarned) { sleepyWarned = true; say(Category.SLEEPY); }
+		else if (progress.sleep < 60f) sleepyWarned = false;
+
+		if (age % 20 == 0) updateSpeed();
+	}
+
+	@Override
+	public void writeCustomDataToNbt(NbtCompound nbt) {
+		super.writeCustomDataToNbt(nbt);
+		NbtCompound c = new NbtCompound();
+		progress.writeNbt(c);
+		nbt.put("BravadoProgress", c);
+	}
+
+	@Override
+	public void readCustomDataFromNbt(NbtCompound nbt) {
+		super.readCustomDataFromNbt(nbt);
+		if (nbt.contains("BravadoProgress")) progress.readNbt(nbt.getCompound("BravadoProgress"));
+		applyAttributes();
 	}
 
 	@Override
@@ -223,5 +318,7 @@ public class BravadoEntity extends PathAwareEntity {
 
 		// Вне драки медленно лечится, иначе после первого же поражения паниковал бы вечно
 		if (!inRealFight && age % 40 == 0) heal(1.0f);
+
+		tickFatigue();
 	}
 }

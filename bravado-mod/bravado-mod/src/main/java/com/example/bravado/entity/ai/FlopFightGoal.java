@@ -11,11 +11,10 @@ import java.util.EnumSet;
 
 /**
  * Комично слабый бой: подходит, замахивается, но 40% ударов мимо,
- * а попадания наносят только 1 урона (атрибут GENERIC_ATTACK_DAMAGE).
+ * а попадания наносят мало урона. Оба значения растут с навыками ветки «Борьба».
  * Когда HP падает ниже порога, управление перехватывает PanicRetreatGoal (приоритет выше).
  */
 public class FlopFightGoal extends Goal {
-	private static final float MISS_CHANCE = 0.4f;
 	private static final double REACH_SQ = 2.2 * 2.2;
 
 	private final BravadoEntity b;
@@ -58,7 +57,7 @@ public class FlopFightGoal extends Goal {
 		if (b.squaredDistanceTo(t) <= REACH_SQ && b.age >= nextAttackAt) {
 			nextAttackAt = b.age + 30; // удар раз в 1.5 секунды
 			b.swingHand(Hand.MAIN_HAND); // замах виден всегда: рот кричит
-			if (b.getRandom().nextFloat() < MISS_CHANCE) {
+			if (b.getRandom().nextFloat() < b.getProgress().missChance() // база 40%, снижается навыком «Меткий удар») {
 				if (b.getRandom().nextFloat() < 0.3f) b.say(Category.MISS); // оправдание промаха
 			} else {
 				b.tryAttack(t);

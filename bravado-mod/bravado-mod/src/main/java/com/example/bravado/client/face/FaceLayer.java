@@ -87,7 +87,7 @@ public class FaceLayer extends FeatureRenderer<BravadoEntity, PlayerEntityModel<
 		getContextModel().head.rotate(matrices);
 		MatrixStack.Entry entry = matrices.peek();
 
-		drawEyes(vc, entry, light, overlay, st, time, scared);
+		drawEyes(vc, entry, light, overlay, st, time, scared, e.isDozing());
 		drawBrows(vc, entry, light, overlay, mood);
 		drawMouth(vc, entry, light, overlay, e, mood, time);
 
@@ -96,8 +96,8 @@ public class FaceLayer extends FeatureRenderer<BravadoEntity, PlayerEntityModel<
 
 	// ---------------------------------------------------------------- глаза
 	private void drawEyes(VertexConsumer vc, MatrixStack.Entry en, int light, int ov,
-						  FaceState st, float time, boolean scared) {
-		boolean blink = !scared && st.isBlinking(time);
+						  FaceState st, float time, boolean scared, boolean dozing) {
+		boolean blink = !scared && (dozing || st.isBlinking(time)); // при дремоте веки закрыты постоянно
 		for (int side = 0; side < 2; side++) {
 			float ex = side == 0 ? 1f : 5f; // левый край глаза в пикселях лица
 			if (scared) {

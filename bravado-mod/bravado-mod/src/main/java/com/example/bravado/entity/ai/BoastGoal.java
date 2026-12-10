@@ -28,6 +28,6 @@ public class BoastGoal extends Goal {
 	public void start() {
 		b.setMoodFor(Mood.BOAST, 80); // одна бровь вверх + ухмылка
 		if (b.getRandom().nextFloat() < 0.6f) b.sayClaim(); else b.say(Category.BOAST);
-		nextAt = b.age + 120 + b.getRandom().nextInt(140); // следующая реплика через 6–13 секунд
+		nextAt = b.age + (int) ((120 + b.getRandom().nextInt(140)) * b.getProgress().boastIntervalScale()); // 6–13 секунд, короче с «Красноречием»
 	}
 }

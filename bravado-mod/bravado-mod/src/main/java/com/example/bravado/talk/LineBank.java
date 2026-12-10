@@ -22,7 +22,7 @@ import java.util.Map;
 public final class LineBank {
 
 	/** Категории реплик; ключ в json — имя в нижнем регистре. */
-	public enum Category { BOAST, PROVOKE, HIT_TAKEN, PANIC, RETREAT, EXCUSE, WIN, MISS }
+	public enum Category { BOAST, PROVOKE, HIT_TAKEN, PANIC, RETREAT, EXCUSE, WIN, MISS, TIRED, SLEEPY }
 
 	/** Пара для «переобувания»: сначала громкое заявление, потом противоположное. */
 	public record Pair(String claim, String retort) {}
