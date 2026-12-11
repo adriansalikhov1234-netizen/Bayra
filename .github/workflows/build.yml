@@ -1,5 +1,5 @@
 # Сборка мода Bravado в .jar на GitHub Actions.
-# Запускается при push, pull request и вручную (кнопка "Run workflow").
+# Папку проекта (где лежит build.gradle) находит сам, поэтому подходит и для вложенной папки.
 name: Build mod
 
 on:
@@ -21,21 +21,33 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # В проекте нет gradlew, поэтому ставим Gradle сами (Loom 1.9 требует Gradle 8.10+)
-      - name: Установить Gradle
+      # Loom 1.9 требует Gradle 8.11+ (на 8.10.2 сборка падала именно из-за этого)
+      - name: Установить Gradle 8.12
         uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.12"
 
+      # Ищем папку с build.gradle и запоминаем её для следующих шагов
+      - name: Найти папку проекта
+        shell: bash
+        run: |
+          FILE=$(find . -name build.gradle -not -path "*/build/*" -not -path "./.git/*" | head -n 1)
+          if [ -z "$FILE" ]; then echo "build.gradle не найден в репозитории"; exit 1; fi
+          DIR=$(dirname "$FILE")
+          echo "Проект: $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
       # Весь вывод сохраняем в build.log, чтобы ошибку было легко найти и прислать
       - name: Собрать мод
         shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle build --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
 
-      # Если сборка упала — выводим только строки с ошибками прямо на страницу запуска (вкладка Summary)
+      # Если сборка упала — строки с ошибками выводим на страницу запуска (вкладка Summary)
       - name: Показать ошибки
         if: failure()
         shell: bash
+        working-directory: ${{ env.PROJECT_DIR }}
         run: |
           {
             echo "## Ошибки сборки"
@@ -44,21 +56,21 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Основной файл: build/libs/bravado-<версия>.jar (без -sources)
+      # Готовый мод: build/libs/bravado-<версия>.jar (без -sources)
       - name: Сохранить готовый .jar
         uses: actions/upload-artifact@v5
         with:
           name: bravado-mod
           path: |
-            build/libs/*.jar
-            !build/libs/*-sources.jar
+            ${{ env.PROJECT_DIR }}/build/libs/*.jar
+            !${{ env.PROJECT_DIR }}/build/libs/*-sources.jar
           if-no-files-found: error
 
-      # Полный лог сборки (сохраняется всегда, даже при ошибке)
+      # Полный лог сборки (сохраняется всегда)
       - name: Сохранить лог сборки
         if: always()
         uses: actions/upload-artifact@v5
         with:
           name: build-log
-          path: build.log
+          path: ${{ env.PROJECT_DIR }}/build.log
           if-no-files-found: ignore
