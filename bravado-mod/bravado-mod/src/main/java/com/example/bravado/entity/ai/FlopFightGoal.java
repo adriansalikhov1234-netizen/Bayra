@@ -57,7 +57,8 @@ public class FlopFightGoal extends Goal {
 		if (b.squaredDistanceTo(t) <= REACH_SQ && b.age >= nextAttackAt) {
 			nextAttackAt = b.age + 30; // удар раз в 1.5 секунды
 			b.swingHand(Hand.MAIN_HAND); // замах виден всегда: рот кричит
-			if (b.getRandom().nextFloat() < b.getProgress().missChance() // база 40%, снижается навыком «Меткий удар») {
+			// Шанс промаха: база 40%, снижается навыком «Меткий удар»
+			if (b.getRandom().nextFloat() < b.getProgress().missChance()) {
 				if (b.getRandom().nextFloat() < 0.3f) b.say(Category.MISS); // оправдание промаха
 			} else {
 				b.tryAttack(t);
