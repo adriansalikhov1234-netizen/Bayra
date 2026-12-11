@@ -1,5 +1,5 @@
 # Сборка мода Bravado в .jar на GitHub Actions.
-# Запускается при каждом push, при pull request и вручную (кнопка "Run workflow").
+# Запускается при push, pull request и вручную (кнопка "Run workflow").
 name: Build mod
 
 on:
@@ -12,30 +12,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Скачать код
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # Для Minecraft 1.21.1 нужна Java 21
       - name: Установить Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
       # В проекте нет gradlew, поэтому ставим Gradle сами (Loom 1.9 требует Gradle 8.10+)
       - name: Установить Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.12"
 
+      # Весь вывод сохраняем в build.log, чтобы ошибку было легко найти и прислать
       - name: Собрать мод
-        run: gradle build --no-daemon
+        shell: bash
+        run: gradle build --no-daemon --stacktrace --console=plain 2>&1 | tee build.log
+
+      # Если сборка упала — выводим только строки с ошибками прямо на страницу запуска (вкладка Summary)
+      - name: Показать ошибки
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## Ошибки сборки"
+            echo '```'
+            grep -E -B1 -A6 "error:|What went wrong|Could not (find|resolve)|FAILED" build.log | head -n 120 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # Основной файл: build/libs/bravado-<версия>.jar (без -sources)
       - name: Сохранить готовый .jar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: bravado-mod
           path: |
             build/libs/*.jar
             !build/libs/*-sources.jar
           if-no-files-found: error
+
+      # Полный лог сборки (сохраняется всегда, даже при ошибке)
+      - name: Сохранить лог сборки
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
